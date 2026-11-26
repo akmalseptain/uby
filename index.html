@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Uby cantik nan imut, cintaku ♥</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      color: #fff;
+      font-family: Consolas, Menlo, "DejaVu Sans Mono", "Courier New", monospace;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      user-select: none;
+    }
+    #wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100vw;
+      height: 100vh;
+    }
+    canvas {
+      max-width: 100vw;
+      max-height: 100vh;
+      width: auto;
+      height: auto;
+      aspect-ratio: 1080 / 960;
+      display: block;
+      background: #000;
+    }
+    #hint {
+      position: fixed;
+      bottom: 12px;
+      right: 18px;
+      font-size: 12px;
+      color: rgba(180, 170, 190, 0.55);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="screen" width="1080" height="960"></canvas>
+  </div>
+  <div id="hint">Space: pause · R: restart · S: screenshot · Tap: pause/resume</div>
+
+  <script>
+    "use strict";
+const POOLS = ["1il!;:", "rtfjcvxz=+", "aeoun0{}[]<>", "08B$#&%Q"];
+    const CHARS = " .,:~+*^01|/\\-_#()x" + POOLS.join("");
+    const AT = {};
+    for (let i = 0; i < CHARS.length; i++) AT[CHARS[i]] = i;
+
+    const FILL = POOLS.map(p => {
+      const row = new Int32Array(12);
+      for (let k = 0; k < 12; k++) row[k] = AT[p[k % p.length]];
+      return row;
+    });
+
+    const STEM = 0, LEAF = 1, SEPAL = 2, PETAL = 3, EDGE = 4,
+          GLINT = 5, FIRE_R = 6, FIRE_B = 7, DUST = 8, REFL = 9;
+
+    const COLORS = [
+      [70, 214, 96], [52, 196, 84], [80, 206, 100], [255, 34, 64], [255, 120, 146],
+      [255, 255, 255], [255, 176, 204], [188, 220, 255], [255, 214, 150], [140, 60, 76]
+    ];
+
+    const TITLE = "Uby - @akmalseptain";
+    const SIGN = "@akmalseptain · 2026";
+    const MSG2 = "Uby, cintaku ♥";
+    const MSG = "Uby cantik nan imut ♥";
+    const CW = 9, CH = 14, FONT_PX = 15;
+    const W = 1080, H = 960;
+    const COLS = (W / CW) | 0; // 120
+    const ROWS = (H / CH) | 0; // 68
+    const ASPECT = (COLS * CW) / (ROWS * CH);
+    const TRAIL = 0.5;
+
+    
+    const TAU = Math.PI * 2;
+    const LOOP = 20.0;
+    const FLOOR = -1.22;
+    function smooth(x) { const c = x < 0 ? 0 : (x > 1 ? 1 : x); return c * c * (3 - 2 * c); }
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function() {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // heart: puffy shell, outline scaled by sin(v), thickness along z
+    const NU = 260, NV = 80, NH = NU * NV;
+    const HP = new Float32Array(NH * 3), HN = new Float32Array(NH * 3), HEIGHT = new Float32Array(NH);
+    {
+      let ymin = 1e9, ymax = -1e9;
+      for (let j = 0; j < NV; j++) {
+        const v = 0.04 + (Math.PI - 0.08) * j / (NV - 1);
+        const sv = Math.sin(v), cv = Math.cos(v);
+        for (let i = 0; i < NU; i++) {
+          const u = TAU * i / NU;
+          const hx = 16 * Math.pow(Math.sin(u), 3);
+          const hy = 13 * Math.cos(u) - 5 * Math.cos(2*u) - 2 * Math.cos(3*u) - Math.cos(4*u);
+          const k = (j * NU + i) * 3;
+          HP[k]     = hx * sv * 0.055 * 1.05;
+          HP[k + 1] = (hy * sv * 0.98 + (1 - sv) * 2.0) * 0.055 * 1.05 + 0.1 * 1.05;
+          HP[k + 2] = 7.5 * cv * (0.45 + 0.55 * sv) * 0.055 * 1.05;
+          ymin = Math.min(ymin, HP[k + 1]); ymax = Math.max(ymax, HP[k + 1]);
+        }
+      }
+      for (let n = 0; n < NH; n++) HEIGHT[n] = (HP[n * 3 + 1] - ymin) / (ymax - ymin);
+      for (let j = 0; j < NV; j++) {
+        const j0 = Math.max(0, j - 1), j1 = Math.min(NV - 1, j + 1);
+        for (let i = 0; i < NU; i++) {
+          const a = (j * NU + (i + 1) % NU) * 3, b = (j * NU + (i + NU - 1) % NU) * 3;
+          const c = (j1 * NU + i) * 3, d = (j0 * NU + i) * 3;
+          const du = [HP[a]-HP[b], HP[a+1]-HP[b+1], HP[a+2]-HP[b+2]];
+          const dv = [HP[c]-HP[d], HP[c+1]-HP[d+1], HP[c+2]-HP[d+2]];
+          let n = [du[1]*dv[2]-du[2]*dv[1], du[2]*dv[0]-du[0]*dv[2], du[0]*dv[1]-du[1]*dv[0]];
+          const l = Math.hypot(n[0], n[1], n[2]) + 1e-9;
+          const k = (j * NU + i) * 3;
+          let s = (n[0]*HP[k] + n[1]*(HP[k+1]-0.1) + n[2]*HP[k+2]) >= 0 ? 1 : -1;
+          HN[k] = n[0]/l*s; HN[k+1] = n[1]/l*s; HN[k+2] = n[2]/l*s;
+        }
+      }
+    }
+
+    const rngS = mulberry32(13), SPK = new Float32Array(900 * 5);
+    for (let i = 0; i < SPK.length; i++) SPK[i] = rngS();
+    const rngG = mulberry32(21), GLITTER = new Float32Array(700 * 5);
+    for (let i = 0; i < GLITTER.length; i++) GLITTER[i] = rngG();
+
+    function norm3(a) { const l = Math.hypot(a[0], a[1], a[2]) || 1e-9; return [a[0]/l, a[1]/l, a[2]/l]; }
+    function cross3(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+    const EYE = [0.0, 1.0, 4.2], TARGET = [0.0, -0.05, 0.0];
+    const FWD = norm3([TARGET[0]-EYE[0], TARGET[1]-EYE[1], TARGET[2]-EYE[2]]);
+    const RIGHT = norm3(cross3(FWD, [0, 1, 0]));
+    const UP = cross3(RIGHT, FWD);
+    const VIEW = [-FWD[0], -FWD[1], -FWD[2]];
+
+    const PART_GRID = new Int32Array(ROWS * COLS);
+    const DEPTH_GRID = new Float32Array(ROWS * COLS);
+    const LUM_GRID = new Float32Array(ROWS * COLS);
+    const TAG_GRID = new Int32Array(ROWS * COLS);
+    const CHAR_GRID = new Int32Array(ROWS * COLS);
+    const HASH_GRID = new Int32Array(ROWS * COLS);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) HASH_GRID[r * COLS + c] = (r * 7919 + c * 104729) % 9973;
+
+function outlineLetter(gx, gy) {
+      const ax = Math.abs(gx), ay = Math.abs(gy);
+      if (ax + ay === 0) return AT["+"];
+      if (ax > 2 * ay) return AT["|"];
+      if (ay > 2 * ax) return gy > 0 ? AT["_"] : AT["-"];
+      return (gx * gy > 0) ? AT["/"] : AT["\\"];
+    }
+
+    // 5x5 ASCII bitmap font for large ASCII art banner
+    const ASCII_FONT = {
+      'B': ["11110","10001","11110","10001","11110"],
+      'M': ["10001","11011","10101","10001","10001"],
+      'E': ["11111","10000","11110","10000","11111"],
+      'I': ["111","010","010","010","111"],
+      'T': ["11111","00100","00100","00100","00100"],
+      'H': ["10001","10001","11111","10001","10001"],
+      'A': ["01110","10001","11111","10001","10001"],
+      'K': ["10010","10100","11000","10100","10010"],
+      'U': ["10001","10001","10001","10001","01110"],
+      'C': ["01111","10000","10000","10000","01111"],
+      'N': ["10001","11001","10101","10011","10001"],
+      'S': ["01111","10000","01110","00001","11110"],
+      'Y': ["10001","01010","00100","00100","00100"],
+      'G': ["01111","10000","10011","10001","01111"],
+      '♥': ["0110110","1111111","1111111","0111110","0011100"],
+      ' ': ["00","00","00","00","00"]
+    };
+
+    function stampAsciiLine(text, row0, tagMain, tagHeart, t, scaleX = 1) {
+      const glyphs = [];
+      let totalW = 0;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const g = ASCII_FONT[ch] || ASCII_FONT[' '];
+        const gw = g[0].length * scaleX;
+        glyphs.push({ ch, g, gw, rawW: g[0].length });
+        totalW += gw + (i < text.length - 1 ? 1 : 0);
+      }
+      let col = Math.floor((COLS - totalW) / 2);
+      const t4 = (t * 6) | 0;
+      const brightPool = FILL[3];
+
+      for (let i = 0; i < glyphs.length; i++) {
+        const { ch, g, gw, rawW } = glyphs[i];
+        const isHeart = ch === '♥';
+        for (let r = 0; r < 5; r++) {
+          const rr = row0 + r;
+          if (rr < 0 || rr >= ROWS) continue;
+          const line = g[r];
+          for (let c = 0; c < rawW; c++) {
+            if (line[c] !== '1') continue;
+            for (let sx = 0; sx < scaleX; sx++) {
+              const cc = col + c * scaleX + sx;
+              if (cc < 0 || cc >= COLS) continue;
+              const idx = rr * COLS + cc;
+              const h = HASH_GRID[idx];
+              const wave = 0.88 + 0.12 * Math.sin(t * 4.0 + cc * 0.18 - r * 0.4);
+              const twinkle = ((h + t4) % 19 === 0);
+              CHAR_GRID[idx] = twinkle ? AT["*"] : brightPool[(h + t4 + r * 3 + c) % 12];
+              LUM_GRID[idx] = twinkle ? 1.0 : wave;
+              TAG_GRID[idx] = twinkle ? GLINT : (isHeart ? PETAL : tagMain);
+            }
+          }
+        }
+        col += gw + 1;
+      }
+    }
+
+    function stampAllAsciiText(t) {
+      // Top big ASCII art banner:
+      // Line 1: ♥ UBY ♥ (2x horizontal width for bold impact)
+      stampAsciiLine("♥ UBY ♥", 1, EDGE, PETAL, t, 2);
+      // Line 2: AKU CINTA KAMU ♥
+      stampAsciiLine("CINTAKU ♥", 7, FIRE_R, PETAL, t, 1);
+      // Bottom big ASCII art banner:
+      stampAsciiLine("UBY CANTIK NAN IMUT ♥", ROWS - 11, EDGE, PETAL, t, 1);
+    }
+
+    function rays(cy, cx, reach, strength) {
+      for (let dist = 1; dist <= reach; dist++) {
+        const fade = (1 - dist / (reach + 1)) * strength;
+        const dirs1 = [[0, 1, "-"], [0, -1, "-"], [1, 0, "|"], [-1, 0, "|"]];
+        for (let d = 0; d < 4; d++) {
+          const dy = dirs1[d][0], dx = dirs1[d][1], ch = dirs1[d][2];
+          const yy = cy + dy * dist, xx = cx + dx * dist * 2;
+          if (yy >= 0 && yy < ROWS && xx >= 0 && xx < COLS) {
+            const idx = yy * COLS + xx;
+            if (LUM_GRID[idx] < fade) {
+              CHAR_GRID[idx] = AT[ch];
+              LUM_GRID[idx] = fade;
+              TAG_GRID[idx] = GLINT;
+            }
+          }
+        }
+        if (dist <= (reach >> 1)) {
+          const dirs2 = [[1, 1, "\\"], [-1, -1, "\\"], [1, -1, "/"], [-1, 1, "/"]];
+          const fade2 = fade * 0.7;
+          for (let d = 0; d < 4; d++) {
+            const dy = dirs2[d][0], dx = dirs2[d][1], ch = dirs2[d][2];
+            const yy = cy + dy * dist, xx = cx + dx * dist;
+            if (yy >= 0 && yy < ROWS && xx >= 0 && xx < COLS) {
+              const idx = yy * COLS + xx;
+              if (LUM_GRID[idx] < fade2) {
+                CHAR_GRID[idx] = AT[ch];
+                LUM_GRID[idx] = fade2;
+                TAG_GRID[idx] = GLINT;
+              }
+            }
+          }
+        }
+      }
+      if (cy >= 0 && cy < ROWS && cx >= 0 && cx < COLS) {
+        const idx = cy * COLS + cx;
+        CHAR_GRID[idx] = AT["*"];
+        LUM_GRID[idx] = 1.0;
+      }
+    }
+
+    
+    function beat(t) {
+      const c = (t * 1.15) % 1.0;
+      return 1 + 0.07 * Math.exp(-Math.pow((c - 0.10) / 0.06, 2)) + 0.045 * Math.exp(-Math.pow((c - 0.30) / 0.07, 2));
+    }
+
+    const BP = new Float32Array(NH * 3), BS = new Float32Array(NH), BK = new Uint8Array(NH);
+    const BKIND = new Int32Array(NH);
+
+    function computeFrame(t) {
+      const yaw = t * 0.55, cy_ = Math.cos(yaw), sy_ = Math.sin(yaw);
+      const s = beat(t) * smooth((t - 0.2) / 1.2);
+      const head = (t - 0.3) / 4.0 * 1.15;
+      const key = norm3([-0.35, 0.85, 0.65]);
+      const rim = norm3([Math.cos(t * 0.8), 0.4, Math.sin(t * 0.8)]);
+      const hk = norm3([key[0]+VIEW[0], key[1]+VIEW[1], key[2]+VIEW[2]]);
+      const hr = norm3([rim[0]+VIEW[0], rim[1]+VIEW[1], rim[2]+VIEW[2]]);
+
+      PART_GRID.fill(-1); DEPTH_GRID.fill(99); LUM_GRID.fill(0); TAG_GRID.fill(0); CHAR_GRID.fill(0);
+      const F = 2.9;
+      const tips = [];
+
+      function project(px, py, pz) {
+        const rx = px - EYE[0], ry = py - EYE[1], rz = pz - EYE[2];
+        const z = rx*FWD[0] + ry*FWD[1] + rz*FWD[2];
+        if (z <= 0.2) return null;
+        const x = rx*RIGHT[0] + ry*RIGHT[1] + rz*RIGHT[2];
+        const y = rx*UP[0] + ry*UP[1] + rz*UP[2];
+        const ix = ((0.5 + x / z * F * 0.5) * COLS) | 0;
+        const iy = ((0.5 - y / z * F * 0.5 * ASPECT) * ROWS) | 0;
+        if (ix < 0 || ix >= COLS || iy < 0 || iy >= ROWS) return null;
+        return [ix, iy, z];
+      }
+
+      for (let i = 0; i < NH; i++) {
+        const i3 = i * 3;
+        const px = HP[i3] * s, py = HP[i3+1] * s, pz = HP[i3+2] * s;
+        const rx = cy_ * px + sy_ * pz, rz = -sy_ * px + cy_ * pz;
+        BP[i3] = rx; BP[i3+1] = py; BP[i3+2] = rz;
+        const k = smooth((head - HEIGHT[i]) / 0.10);
+        BK[i] = k >= 0.96 ? 1 : 0;
+        if (!BK[i]) { if (Math.abs(head - HEIGHT[i]) < 0.02) tips.push(i3); continue; }
+        const nx0 = HN[i3], ny = HN[i3+1], nz0 = HN[i3+2];
+        const nx = cy_ * nx0 + sy_ * nz0, nz = -sy_ * nx0 + cy_ * nz0;
+        const diff = Math.max(0, nx*key[0] + ny*key[1] + nz*key[2]);
+        const a = Math.max(0, nx*hk[0] + ny*hk[1] + nz*hk[2]);
+        const b = Math.max(0, nx*hr[0] + ny*hr[1] + nz*hr[2]);
+        const spec = Math.pow(a, 24) + 0.7 * Math.pow(b, 18);
+        const shade = 0.55 + 0.65 * diff + 0.4 * spec;
+        BS[i] = shade; BKIND[i] = spec > 0.9 ? GLINT : PETAL;
+        const p = project(rx, py, rz);
+        if (!p) continue;
+        const g = p[1] * COLS + p[0];
+        if (p[2] < DEPTH_GRID[g]) {
+          DEPTH_GRID[g] = p[2]; PART_GRID[g] = 10; LUM_GRID[g] = shade; TAG_GRID[g] = BKIND[i];
+        }
+      }
+
+      // outlines and fill
+      let bodyCount = 0;
+      const t4 = (t * 4) | 0;
+      const outCh = new Int32Array(ROWS * COLS), outLum = new Float32Array(ROWS * COLS);
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const idx = r * COLS + c;
+          if (PART_GRID[idx] < 0) continue;
+          bodyCount++;
+          let gx = 0, gy = 0, edge = 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const nr = r + dy, nc = c + dx;
+            const empty = nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || PART_GRID[nr * COLS + nc] < 0;
+            if (empty) { gx += dx; gy += dy; if (!dx || !dy) edge = 1; }
+          }
+          const h = HASH_GRID[idx], lum = LUM_GRID[idx];
+          let ch;
+          if (TAG_GRID[idx] === GLINT) ch = AT["*"];
+          else if (edge) ch = outlineLetter(gx, gy);
+          else { const lv = Math.max(0, Math.min(3, (lum * 3.2) | 0)); ch = FILL[lv][(h + t4 + (h % 11)) % 12]; }
+          outCh[idx] = ch;
+          outLum[idx] = edge ? Math.max(0.85, lum) : Math.max(0.45, Math.min(1, 0.45 + 0.55 * lum / 0.9));
+        }
+      }
+      for (let i = 0; i < ROWS * COLS; i++) if (PART_GRID[i] >= 0) { CHAR_GRID[i] = outCh[i]; LUM_GRID[i] = outLum[i]; }
+
+      const dropRays = [], brightRays = [];
+      function plot(px, py, pz, shade, tag) {
+        if (shade <= 0.02) return;
+        const p = project(px, py, pz);
+        if (!p) return;
+        const g = p[1] * COLS + p[0];
+        if (PART_GRID[g] >= 0) return;
+        if (shade < LUM_GRID[g]) return;
+        let ch;
+        if (tag === REFL) ch = FILL[Math.max(0, Math.min(1, (shade * 6) | 0))][(p[1] * 31 + p[0]) % 12];
+        else ch = shade > 0.7 ? AT["*"] : (shade > 0.35 ? AT["+"] : AT["."]);
+        CHAR_GRID[g] = ch; LUM_GRID[g] = Math.min(1, shade); TAG_GRID[g] = tag;
+        if (tag !== REFL && shade > 0.9 && (tag === GLINT || tag === FIRE_B || tag === FIRE_R) && brightRays.length < 5) brightRays.push([p[1], p[0], shade]);
+      }
+
+      // floor reflection
+      for (let i = 0; i < NH; i += 2) if (BK[i]) plot(BP[i*3], 2 * FLOOR - BP[i*3+1], BP[i*3+2], 0.18 * Math.min(1.2, BS[i]), REFL);
+      // growing tip sparks
+      if (tips.length && t < 4.8) {
+        for (let i = 0; i < 700; i++) {
+          const q = i * 5, ti = tips[(SPK[q] * tips.length) | 0];
+          const age = (t * 1.7 + SPK[q+1]) % 1.0, a = SPK[q+2] * TAU, vr = 0.3 + 0.5 * SPK[q+3], dt = age * 0.55;
+          plot(BP[ti] + Math.cos(a) * vr * dt, BP[ti+1] + (0.3 + 0.7 * SPK[q+4]) * dt - 0.7 * dt * dt, BP[ti+2] + Math.sin(a) * vr * dt,
+               Math.pow(1 - age, 1.4) * (0.6 + 0.4 * Math.sin(age * 25 + a)), SPK[q+3] > 0.6 ? GLINT : DUST);
+        }
+      }
+      // dust rising off the heart
+      const rise = smooth((t - 3.0) / 1.5);
+      if (rise > 0) {
+        for (let i = 0; i < 900; i++) {
+          const q = i * 5, bi = ((SPK[q] * NH) | 0) * 3;
+          if (!BK[bi / 3]) continue;
+          const age = (t * 0.35 + SPK[q+1]) % 1.0;
+          plot(BP[bi] * (1 + 0.25 * age), BP[bi+1] * (1 + 0.25 * age) + 0.5 * age, BP[bi+2] * (1 + 0.25 * age),
+               Math.pow(Math.sin(age * Math.PI), 1.3) * 0.9 * rise, SPK[q+3] > 0.5 ? FIRE_R : GLINT);
+        }
+      }
+      // glitter
+      for (let i = 0; i < 700; i++) {
+        const q = i * 5, g0 = GLITTER[q], g1 = GLITTER[q+1], g2 = GLITTER[q+2], g3 = GLITTER[q+3], g4 = GLITTER[q+4];
+        const a = g0 * TAU + t * (0.05 + 0.08 * g1), r = 0.75 + 1.5 * Math.pow(g2, 0.7);
+        const y = -1.1 + 2.4 * g3 + 0.05 * Math.sin(t * 0.6 + g4 * TAU);
+        const tw = Math.pow(Math.max(0, Math.sin(t * (1.2 + 2.5 * g1) + g4 * 40)), 6);
+        plot(Math.cos(a) * r, y, Math.sin(a) * r * 0.6 - 0.35, (0.10 + 0.85 * tw) * smooth((t - 1.0 - g3 * 3.0) / 1.5), g4 < 0.12 ? FIRE_B : (g4 < 0.3 ? FIRE_R : GLINT));
+      }
+
+      // rays on the brightest sparkles
+      const top = [];
+      for (let i = 0; i < ROWS * COLS; i++) if (PART_GRID[i] >= 0 && TAG_GRID[i] === GLINT) top.push([LUM_GRID[i] + (HASH_GRID[i] % 7) * 0.01, i]);
+      top.sort((a, b) => b[0] - a[0]);
+      for (let n = 0; n < Math.min(4, top.length); n++) {
+        const idx = top[n][1];
+        rays((idx / COLS) | 0, idx % COLS, (4 + 6 * (0.5 + 0.5 * Math.sin(t * 7 + n * 1.7))) | 0, 1.0);
+      }
+      for (const [cy, cx, v] of brightRays) rays(cy, cx, (2 + 3 * Math.min(v, 1.1)) | 0, 0.6);
+
+      stampAllAsciiText(t);
+      return { bloom: s - 0.5, deg: ((yaw * 180 / Math.PI) % 360 + 360) % 360, count: bodyCount };
+    }
+
+// Canvas setup
+    const screenCanvas = document.getElementById("screen");
+    const screenCtx = screenCanvas.getContext("2d");
+
+    const trailCanvas = document.createElement("canvas");
+    trailCanvas.width = W;
+    trailCanvas.height = H;
+    const trailCtx = trailCanvas.getContext("2d");
+    trailCtx.fillStyle = "#000";
+    trailCtx.fillRect(0, 0, W, H);
+
+    const frameCanvas = document.createElement("canvas");
+    frameCanvas.width = W;
+    frameCanvas.height = H;
+    const frameCtx = frameCanvas.getContext("2d");
+
+    const blur1Canvas = document.createElement("canvas");
+    blur1Canvas.width = W >> 2;
+    blur1Canvas.height = H >> 2;
+    const blur1Ctx = blur1Canvas.getContext("2d");
+
+    const blur2Canvas = document.createElement("canvas");
+    blur2Canvas.width = W >> 3;
+    blur2Canvas.height = H >> 3;
+    const blur2Ctx = blur2Canvas.getContext("2d");
+
+    let t = 0.0;
+    let paused = false;
+    let lastTime = performance.now();
+
+    function resetTrail() {
+      trailCtx.fillStyle = "#000";
+      trailCtx.fillRect(0, 0, W, H);
+    }
+
+    function render(now) {
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+
+      if (!paused) {
+        t += Math.min(dt, 1 / 15);
+        if (t > LOOP) {
+          t = 0.0;
+          resetTrail();
+        }
+      }
+
+      const info = computeFrame(t);
+
+      // Draw current ASCII frame
+      frameCtx.clearRect(0, 0, W, H);
+      frameCtx.font = `${FONT_PX}px Consolas, Menlo, "DejaVu Sans Mono", "Courier New", monospace`;
+      frameCtx.textBaseline = "top";
+
+      for (let r = 0; r < ROWS; r++) {
+        const y = r * CH;
+        const rowOff = r * COLS;
+        for (let c = 0; c < COLS; c++) {
+          const idx = rowOff + c;
+          const chIdx = CHAR_GRID[idx];
+          if (chIdx === 0) continue;
+          const lum = Math.max(0, Math.min(1, LUM_GRID[idx]));
+          if (lum <= 0.01) continue;
+          const col = COLORS[Math.max(0, Math.min(COLORS.length - 1, TAG_GRID[idx]))];
+          const cr = (col[0] * lum) | 0;
+          const cg = (col[1] * lum) | 0;
+          const cb = (col[2] * lum) | 0;
+          frameCtx.fillStyle = `rgb(${cr},${cg},${cb})`;
+          frameCtx.fillText(CHARS[chIdx], c * CW, y);
+        }
+      }
+
+      if (!paused) {
+        // Fade trail
+        trailCtx.globalCompositeOperation = "source-over";
+        trailCtx.fillStyle = `rgba(0, 0, 0, ${1 - TRAIL})`;
+        trailCtx.fillRect(0, 0, W, H);
+
+        // Add current frame with lighten (equivalent to BLEND_MAX)
+        trailCtx.globalCompositeOperation = "lighten";
+        trailCtx.drawImage(frameCanvas, 0, 0);
+      }
+
+      // Composite final screen with glow layers
+      screenCtx.globalCompositeOperation = "source-over";
+      screenCtx.fillStyle = "#000";
+      screenCtx.fillRect(0, 0, W, H);
+      screenCtx.drawImage(trailCanvas, 0, 0);
+
+      // Glow layers
+      blur1Ctx.clearRect(0, 0, blur1Canvas.width, blur1Canvas.height);
+      blur1Ctx.filter = "blur(2px)";
+      blur1Ctx.drawImage(trailCanvas, 0, 0, blur1Canvas.width, blur1Canvas.height);
+
+      blur2Ctx.clearRect(0, 0, blur2Canvas.width, blur2Canvas.height);
+      blur2Ctx.filter = "blur(4px)";
+      blur2Ctx.drawImage(trailCanvas, 0, 0, blur2Canvas.width, blur2Canvas.height);
+
+      screenCtx.globalCompositeOperation = "lighter";
+      screenCtx.globalAlpha = 0.75;
+      screenCtx.drawImage(blur1Canvas, 0, 0, W, H);
+      screenCtx.globalAlpha = 0.45;
+      screenCtx.drawImage(blur2Canvas, 0, 0, W, H);
+      screenCtx.globalAlpha = 1.0;
+      screenCtx.globalCompositeOperation = "source-over";
+
+      // HUD
+      const yHud = H - 70;
+      screenCtx.font = `17px Consolas, Menlo, "DejaVu Sans Mono", "Courier New", monospace`;
+      screenCtx.textBaseline = "top";
+      screenCtx.fillStyle = "rgb(255, 122, 182)";
+      screenCtx.fillText(MSG2, 64, yHud - 52);
+      screenCtx.fillStyle = "rgb(120, 112, 128)";
+      screenCtx.fillText(SIGN, 64, yHud - 26);
+
+      const bloomStr = (info.bloom * 100).toFixed(1).padStart(5, " ");
+      const swayStr = info.deg.toFixed(2).padStart(6, "0");
+      screenCtx.fillStyle = "rgb(110, 104, 120)";
+      screenCtx.fillText(`love ${bloomStr}%   spin ${swayStr}°`, 64, yHud);
+
+      const countStr = info.count.toLocaleString("en-US").padStart(6, "0");
+      screenCtx.fillText(`letters ${countStr}`, 64, yHud + 26);
+
+      const dot = (((t * 2) | 0) % 2 === 0) ? "●" : " ";
+      const tStr = `${dot} t ${t.toFixed(2).padStart(5, "0")}s`;
+      screenCtx.fillStyle = "rgb(255, 122, 182)";
+      const tw = screenCtx.measureText(tStr).width;
+      screenCtx.fillText(tStr, W - 64 - tw, 30);
+
+      requestAnimationFrame(render);
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        paused = !paused;
+      } else if (e.key === "r" || e.key === "R") {
+        t = 0.0;
+        resetTrail();
+      } else if (e.key === "s" || e.key === "S") {
+        const a = document.createElement("a");
+        a.download = `rose_${Math.floor(Date.now() / 1000)}.png`;
+        a.href = screenCanvas.toDataURL("image/png");
+        a.click();
+      }
+    });
+
+    screenCanvas.addEventListener("click", () => {
+      paused = !paused;
+    });
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
