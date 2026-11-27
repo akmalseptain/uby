@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Uby cantik nan imut, cintaku ♥</title>
+  <title>Uby I Love You ♥ Mau Main Ga?</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -53,7 +53,7 @@
 
   <script>
     "use strict";
-const POOLS = ["1il!;:", "rtfjcvxz=+", "aeoun0{}[]<>", "08B$#&%Q"];
+    const POOLS = ["1il!;:", "rtfjcvxz=+", "aeoun0{}[]<>", "08B$#&%Q"];
     const CHARS = " .,:~+*^01|/\\-_#()x" + POOLS.join("");
     const AT = {};
     for (let i = 0; i < CHARS.length; i++) AT[CHARS[i]] = i;
@@ -72,10 +72,10 @@ const POOLS = ["1il!;:", "rtfjcvxz=+", "aeoun0{}[]<>", "08B$#&%Q"];
       [255, 255, 255], [255, 176, 204], [188, 220, 255], [255, 214, 150], [140, 60, 76]
     ];
 
-    const TITLE = "Uby - @akmalseptain";
+    const TITLE = "Uby I Love You ♥ Mau Main Ga? - @akmalseptain";
     const SIGN = "@akmalseptain · 2026";
-    const MSG2 = "Uby, cintaku ♥";
-    const MSG = "Uby cantik nan imut ♥";
+    const MSG2 = "Uby, I love you ♥ Mau main ga?";
+    const MSG = "Buket bunga spesial untuk Uby ♥";
     const CW = 9, CH = 14, FONT_PX = 15;
     const W = 1080, H = 960;
     const COLS = (W / CW) | 0; // 120
@@ -83,7 +83,6 @@ const POOLS = ["1il!;:", "rtfjcvxz=+", "aeoun0{}[]<>", "08B$#&%Q"];
     const ASPECT = (COLS * CW) / (ROWS * CH);
     const TRAIL = 0.5;
 
-    
     const TAU = Math.PI * 2;
     const LOOP = 20.0;
     const FLOOR = -1.22;
@@ -98,41 +97,293 @@ const POOLS = ["1il!;:", "rtfjcvxz=+", "aeoun0{}[]<>", "08B$#&%Q"];
       };
     }
 
-    // heart: puffy shell, outline scaled by sin(v), thickness along z
-    const NU = 260, NV = 80, NH = NU * NV;
-    const HP = new Float32Array(NH * 3), HN = new Float32Array(NH * 3), HEIGHT = new Float32Array(NH);
-    {
-      let ymin = 1e9, ymax = -1e9;
-      for (let j = 0; j < NV; j++) {
-        const v = 0.04 + (Math.PI - 0.08) * j / (NV - 1);
-        const sv = Math.sin(v), cv = Math.cos(v);
-        for (let i = 0; i < NU; i++) {
-          const u = TAU * i / NU;
-          const hx = 16 * Math.pow(Math.sin(u), 3);
-          const hy = 13 * Math.cos(u) - 5 * Math.cos(2*u) - 2 * Math.cos(3*u) - Math.cos(4*u);
-          const k = (j * NU + i) * 3;
-          HP[k]     = hx * sv * 0.055 * 1.05;
-          HP[k + 1] = (hy * sv * 0.98 + (1 - sv) * 2.0) * 0.055 * 1.05 + 0.1 * 1.05;
-          HP[k + 2] = 7.5 * cv * (0.45 + 0.55 * sv) * 0.055 * 1.05;
-          ymin = Math.min(ymin, HP[k + 1]); ymax = Math.max(ymax, HP[k + 1]);
+    // 3D flower bouquet builder: 7 layered blooming roses, sepals, 10 leaves, stems, pleated wrapping cone & ribbon bow
+    function buildBouquet() {
+      const ptsList = [], nrmList = [], tagList = [], partList = [];
+      let partCounter = 10;
+
+      function toWorld(x, y, z, center, tiltDir, tiltAngle) {
+        const ca = Math.cos(tiltAngle), sa = Math.sin(tiltAngle);
+        const cd = Math.cos(tiltDir), sd = Math.sin(tiltDir);
+        const pr = x * cd + z * sd;
+        const pt = -x * sd + z * cd;
+        const prNew = pr * ca + y * sa;
+        const yNew = -pr * sa + y * ca;
+        return [
+          prNew * cd - pt * sd + center[0],
+          yNew + center[1],
+          prNew * sd + pt * cd + center[2]
+        ];
+      }
+
+      function addGrid(nv, nu, posFn, tagFn, refPt, explicitPartId) {
+        const nPts = nv * nu;
+        const grid = new Float32Array(nPts * 3);
+        const tags = new Int32Array(nPts);
+        const pid = explicitPartId !== undefined ? explicitPartId : partCounter++;
+
+        for (let j = 0; j < nv; j++) {
+          for (let i = 0; i < nu; i++) {
+            const idx = j * nu + i;
+            const p = posFn(i, j, nu, nv);
+            grid[idx * 3] = p[0];
+            grid[idx * 3 + 1] = p[1];
+            grid[idx * 3 + 2] = p[2];
+            tags[idx] = tagFn(i, j, nu, nv);
+          }
+        }
+
+        const nrms = new Float32Array(nPts * 3);
+        for (let j = 0; j < nv; j++) {
+          const j0 = Math.max(0, j - 1), j1 = Math.min(nv - 1, j + 1);
+          for (let i = 0; i < nu; i++) {
+            const a = (j * nu + (i + 1) % nu) * 3;
+            const b = (j * nu + (i + nu - 1) % nu) * 3;
+            const c = (j1 * nu + i) * 3;
+            const d = (j0 * nu + i) * 3;
+            const du0 = grid[a] - grid[b], du1 = grid[a + 1] - grid[b + 1], du2 = grid[a + 2] - grid[b + 2];
+            const dv0 = grid[c] - grid[d], dv1 = grid[c + 1] - grid[d + 1], dv2 = grid[c + 2] - grid[d + 2];
+            let nx = du1 * dv2 - du2 * dv1;
+            let ny = du2 * dv0 - du0 * dv2;
+            let nz = du0 * dv1 - du1 * dv0;
+            const l = Math.hypot(nx, ny, nz) + 1e-9;
+            const k = (j * nu + i) * 3;
+            let s = 1;
+            if (refPt) {
+              const dot = nx * (grid[k] - refPt[0]) + ny * (grid[k + 1] - refPt[1]) + nz * (grid[k + 2] - refPt[2]);
+              s = dot >= 0 ? 1 : -1;
+            }
+            nrms[k] = (nx / l) * s;
+            nrms[k + 1] = (ny / l) * s;
+            nrms[k + 2] = (nz / l) * s;
+          }
+        }
+
+        const parts = new Int32Array(nPts);
+        parts.fill(pid);
+        ptsList.push(grid);
+        nrmList.push(nrms);
+        tagList.push(tags);
+        partList.push(parts);
+      }
+
+      function addRose(center, tiltDir, tiltAngle, scale, mainTag, edgeTag) {
+        const whorls = [
+          [28, 12, 3, 0.36, 0.74, 0.10, 0.0],
+          [46, 15, 5, 0.74, 0.82, 0.24, 0.7],
+          [64, 18, 5, 1.14, 0.78, 0.40, 1.4]
+        ];
+        for (let w = 0; w < whorls.length; w++) {
+          const [nu, nv, npet, rTop, hTop, curl, phase] = whorls[w];
+          addGrid(
+            nv, nu,
+            (i, j) => {
+              const u = TAU * i / nu;
+              const v = 0.05 + 0.95 * j / (nv - 1);
+              const lobe = 0.5 + 0.5 * Math.cos(npet * u + phase + v * 0.5);
+              const r = scale * (0.05 + rTop * Math.pow(v, 0.85) * (0.76 + 0.24 * lobe) + curl * Math.pow(Math.max(0, v - 0.62), 1.5) * lobe);
+              const y = scale * (hTop * Math.sin(v * Math.PI * 0.58) * (0.84 + 0.16 * lobe) - curl * 0.48 * Math.pow(Math.max(0, v - 0.70), 1.6) * lobe);
+              const twist = u + 0.18 * v * Math.sin(npet * u + phase);
+              return toWorld(r * Math.cos(twist), y, r * Math.sin(twist), center, tiltDir, tiltAngle);
+            },
+            (i, j) => {
+              const u = TAU * i / nu;
+              const v = 0.05 + 0.95 * j / (nv - 1);
+              const lobe = 0.5 + 0.5 * Math.cos(npet * u + phase + v * 0.5);
+              return (v > 0.78 && lobe > 0.30) ? edgeTag : mainTag;
+            },
+            center
+          );
+        }
+        // Calyx / Sepals
+        addGrid(
+          8, 28,
+          (i, j, nu, nv) => {
+            const u = TAU * i / nu;
+            const v = j / (nv - 1);
+            const sepLobe = Math.pow(Math.max(0, Math.cos(5 * u)), 1.4);
+            const rSep = scale * (0.08 + 0.56 * v * (0.45 + 0.55 * sepLobe));
+            const ySep = scale * (-0.06 + 0.18 * v - 0.14 * v * v * sepLobe);
+            return toWorld(rSep * Math.cos(u), ySep, rSep * Math.sin(u), center, tiltDir, tiltAngle);
+          },
+          () => SEPAL,
+          center
+        );
+      }
+
+      // 1. Center Hero Rose + 6 Surrounding Roses
+      addRose([0.0, 0.48, 0.0], 0.0, 0.06, 0.33, PETAL, EDGE);
+      const ringColors = [
+        [FIRE_R, GLINT], [PETAL, EDGE], [EDGE, GLINT],
+        [PETAL, FIRE_R], [FIRE_R, GLINT], [PETAL, EDGE]
+      ];
+      for (let k = 0; k < 6; k++) {
+        const ang = k * TAU / 6.0 + 0.25;
+        const rad = 0.41;
+        const rx = rad * Math.cos(ang), rz = rad * Math.sin(ang);
+        const ry = 0.31 + 0.025 * Math.sin(k * 2.1);
+        const [mTag, eTag] = ringColors[k];
+        addRose([rx, ry, rz], ang, 0.46, 0.275, mTag, eTag);
+        addGrid(
+          18, 10,
+          (i, j, nu, nv) => {
+            const u = TAU * i / nu;
+            const v = j / (nv - 1);
+            const vp = Math.pow(v, 1.25) * 0.65;
+            const sx = rx * vp + 0.05 * Math.cos(ang) * (1 - v) + 0.030 * Math.cos(u);
+            const sy = -0.88 + (ry + 0.88) * v;
+            const sz = rz * vp + 0.05 * Math.sin(ang) * (1 - v) + 0.030 * Math.sin(u);
+            return [sx, sy, sz];
+          },
+          () => STEM,
+          [0.0, -0.25, 0.0],
+          10
+        );
+      }
+      // Center stem
+      addGrid(
+        18, 10,
+        (i, j, nu, nv) => {
+          const u = TAU * i / nu;
+          const v = j / (nv - 1);
+          return [0.036 * Math.cos(u), -0.90 + 1.36 * v, 0.036 * Math.sin(u)];
+        },
+        () => STEM,
+        [0.0, -0.25, 0.0],
+        10
+      );
+
+      // 2. Lush Green Leaves around the bouquet rim
+      for (let k = 0; k < 10; k++) {
+        const ang = k * TAU / 10.0 + 0.15;
+        const base = [0.47 * Math.cos(ang), 0.17, 0.47 * Math.sin(ang)];
+        addGrid(
+          16, 14,
+          (i, j, nu, nv) => {
+            const u = -1.0 + 2.0 * i / (nu - 1);
+            const v = j / (nv - 1);
+            const wLeaf = 0.14 * Math.sin(v * Math.PI) * (1.0 - 0.2 * v);
+            const lx = wLeaf * u;
+            const ly = 0.33 * v - 0.09 * v * v;
+            const lz = 0.025 * u * u + 0.09 * v;
+            return toWorld(lx, ly, lz, base, ang, 0.78);
+          },
+          () => LEAF,
+          [0.0, 0.18, 0.0]
+        );
+      }
+
+      // 3. Bouquet Wrapping Paper Cone
+      const waist = 0.28;
+      addGrid(
+        34, 96,
+        (i, j, nu, nv) => {
+          const u = TAU * i / nu;
+          const v = j / (nv - 1);
+          const pleat = 0.03 * Math.cos(8 * u + v * 1.2) + 0.015 * Math.sin(16 * u);
+          const scallop = 0.055 * Math.cos(6 * u) * v * v;
+          const yw = -0.86 + (1.04 + scallop) * v;
+          const rBase = v < waist
+            ? 0.16 + 0.13 * Math.pow(Math.max(0, (waist - v) / waist), 1.1)
+            : 0.16 + 0.55 * Math.pow(Math.max(0, (v - waist) / (1.0 - waist)), 1.05);
+          const rw = rBase + pleat * (0.4 + 0.6 * v);
+          return [rw * Math.cos(u), yw, rw * Math.sin(u)];
+        },
+        (i, j, nu, nv) => (j / (nv - 1) > 0.90 ? EDGE : DUST),
+        [0.0, -0.15, 0.0]
+      );
+
+      // Inner ruffled paper cuff
+      addGrid(
+        14, 84,
+        (i, j, nu, nv) => {
+          const u = TAU * i / nu;
+          const v = j / (nv - 1);
+          const yc = -0.21 + (0.43 + 0.06 * Math.sin(6 * u + 0.5)) * v;
+          const rc = 0.29 + 0.45 * v + 0.025 * Math.cos(10 * u) * v;
+          return [rc * Math.cos(u), yc, rc * Math.sin(u)];
+        },
+        (i, j, nu, nv) => (j / (nv - 1) > 0.82 ? GLINT : FIRE_R),
+        [0.0, 0.05, 0.0]
+      );
+
+      // 4. Satin Ribbon Band + Symmetrical Bow Loops & Tails at waist (y = -0.56)
+      const yWaist = -0.56;
+      addGrid(
+        8, 52,
+        (i, j, nu, nv) => {
+          const u = TAU * i / nu;
+          const vb = -0.06 + 0.12 * j / (nv - 1);
+          const rb = 0.195 + 0.012 * Math.cos(vb * 24);
+          return [rb * Math.cos(u), yWaist + vb, rb * Math.sin(u)];
+        },
+        () => PETAL,
+        [0.0, yWaist, 0.0]
+      );
+
+      for (const zSign of [1.0, -1.0]) {
+        for (const side of [-1.0, 1.0]) {
+          addGrid(
+            13, 26,
+            (i, j, nu, nv) => {
+              const u = TAU * i / nu;
+              const v = j / (nv - 1);
+              const sv = Math.sin(v * Math.PI);
+              const loopW = 0.085 * sv;
+              const bx = side * (0.02 + 0.24 * v);
+              const by = yWaist + loopW * Math.sin(u) + 0.035 * sv;
+              const bz = zSign * (0.19 + 0.045 * Math.cos(u) * sv + 0.03 * v);
+              return [bx, by, bz];
+            },
+            () => PETAL,
+            [side * 0.12, yWaist, zSign * 0.21]
+          );
+
+          addGrid(
+            16, 8,
+            (i, j, nu, nv) => {
+              const u = -1.0 + 2.0 * i / (nu - 1);
+              const v = j / (nv - 1);
+              const tx = side * (0.04 + 0.16 * v + 0.025 * Math.sin(v * 5)) + 0.045 * u;
+              const ty = yWaist - 0.03 - 0.35 * v;
+              const tz = zSign * (0.20 + 0.05 * v + 0.015 * Math.cos(u * 1.5));
+              return [tx, ty, tz];
+            },
+            () => EDGE,
+            [0.0, yWaist - 0.2, 0.0]
+          );
         }
       }
-      for (let n = 0; n < NH; n++) HEIGHT[n] = (HP[n * 3 + 1] - ymin) / (ymax - ymin);
-      for (let j = 0; j < NV; j++) {
-        const j0 = Math.max(0, j - 1), j1 = Math.min(NV - 1, j + 1);
-        for (let i = 0; i < NU; i++) {
-          const a = (j * NU + (i + 1) % NU) * 3, b = (j * NU + (i + NU - 1) % NU) * 3;
-          const c = (j1 * NU + i) * 3, d = (j0 * NU + i) * 3;
-          const du = [HP[a]-HP[b], HP[a+1]-HP[b+1], HP[a+2]-HP[b+2]];
-          const dv = [HP[c]-HP[d], HP[c+1]-HP[d+1], HP[c+2]-HP[d+2]];
-          let n = [du[1]*dv[2]-du[2]*dv[1], du[2]*dv[0]-du[0]*dv[2], du[0]*dv[1]-du[1]*dv[0]];
-          const l = Math.hypot(n[0], n[1], n[2]) + 1e-9;
-          const k = (j * NU + i) * 3;
-          let s = (n[0]*HP[k] + n[1]*(HP[k+1]-0.1) + n[2]*HP[k+2]) >= 0 ? 1 : -1;
-          HN[k] = n[0]/l*s; HN[k+1] = n[1]/l*s; HN[k+2] = n[2]/l*s;
+
+      let total = 0;
+      for (let i = 0; i < tagList.length; i++) total += tagList[i].length;
+      const HP = new Float32Array(total * 3);
+      const HN = new Float32Array(total * 3);
+      const HTAG = new Int32Array(total);
+      const HPART = new Int32Array(total);
+      const HEIGHT = new Float32Array(total);
+
+      let off = 0, ymin = 1e9, ymax = -1e9;
+      for (let i = 0; i < tagList.length; i++) {
+        const n = tagList[i].length;
+        HP.set(ptsList[i], off * 3);
+        HN.set(nrmList[i], off * 3);
+        HTAG.set(tagList[i], off);
+        HPART.set(partList[i], off);
+        for (let k = 0; k < n; k++) {
+          const y = ptsList[i][k * 3 + 1];
+          if (y < ymin) ymin = y;
+          if (y > ymax) ymax = y;
         }
+        off += n;
       }
+      for (let i = 0; i < total; i++) {
+        HEIGHT[i] = (HP[i * 3 + 1] - ymin) / (ymax - ymin);
+      }
+      return { NH: total, HP, HN, HTAG, HPART, HEIGHT };
     }
+
+    const { NH, HP, HN, HTAG, HPART, HEIGHT } = buildBouquet();
 
     const rngS = mulberry32(13), SPK = new Float32Array(900 * 5);
     for (let i = 0; i < SPK.length; i++) SPK[i] = rngS();
@@ -155,7 +406,7 @@ const POOLS = ["1il!;:", "rtfjcvxz=+", "aeoun0{}[]<>", "08B$#&%Q"];
     const HASH_GRID = new Int32Array(ROWS * COLS);
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) HASH_GRID[r * COLS + c] = (r * 7919 + c * 104729) % 9973;
 
-function outlineLetter(gx, gy) {
+    function outlineLetter(gx, gy) {
       const ax = Math.abs(gx), ay = Math.abs(gy);
       if (ax + ay === 0) return AT["+"];
       if (ax > 2 * ay) return AT["|"];
@@ -165,20 +416,31 @@ function outlineLetter(gx, gy) {
 
     // 5x5 ASCII bitmap font for large ASCII art banner
     const ASCII_FONT = {
-      'B': ["11110","10001","11110","10001","11110"],
-      'M': ["10001","11011","10101","10001","10001"],
-      'E': ["11111","10000","11110","10000","11111"],
-      'I': ["111","010","010","010","111"],
-      'T': ["11111","00100","00100","00100","00100"],
-      'H': ["10001","10001","11111","10001","10001"],
       'A': ["01110","10001","11111","10001","10001"],
-      'K': ["10010","10100","11000","10100","10010"],
-      'U': ["10001","10001","10001","10001","01110"],
+      'B': ["11110","10001","11110","10001","11110"],
       'C': ["01111","10000","10000","10000","01111"],
-      'N': ["10001","11001","10101","10011","10001"],
-      'S': ["01111","10000","01110","00001","11110"],
-      'Y': ["10001","01010","00100","00100","00100"],
+      'D': ["11110","10001","10001","10001","11110"],
+      'E': ["11111","10000","11110","10000","11111"],
+      'F': ["11111","10000","11110","10000","10000"],
       'G': ["01111","10000","10011","10001","01111"],
+      'H': ["10001","10001","11111","10001","10001"],
+      'I': ["111","010","010","010","111"],
+      'K': ["10010","10100","11000","10100","10010"],
+      'L': ["10000","10000","10000","10000","11111"],
+      'M': ["10001","11011","10101","10001","10001"],
+      'N': ["10001","11001","10101","10011","10001"],
+      'O': ["01110","10001","10001","10001","01110"],
+      'P': ["11110","10001","11110","10000","10000"],
+      'R': ["11110","10001","11110","10100","10010"],
+      'S': ["01111","10000","01110","00001","11110"],
+      'T': ["11111","00100","00100","00100","00100"],
+      'U': ["10001","10001","10001","10001","01110"],
+      'V': ["10001","10001","10001","01010","00100"],
+      'W': ["10001","10001","10101","11011","10001"],
+      'Y': ["10001","01010","00100","00100","00100"],
+      '?': ["01110","10001","00110","00000","00100"],
+      '!': ["1","1","1","0","1"],
+      ',': ["00","00","00","01","10"],
       '♥': ["0110110","1111111","1111111","0111110","0011100"],
       ' ': ["00","00","00","00","00"]
     };
@@ -224,13 +486,11 @@ function outlineLetter(gx, gy) {
     }
 
     function stampAllAsciiText(t) {
-      // Top big ASCII art banner:
-      // Line 1: ♥ UBY ♥ (2x horizontal width for bold impact)
-      stampAsciiLine("♥ UBY ♥", 1, EDGE, PETAL, t, 2);
-      // Line 2: AKU CINTA KAMU ♥
-      stampAsciiLine("CINTAKU ♥", 7, FIRE_R, PETAL, t, 1);
+      // Top big ASCII art banners:
+      stampAsciiLine("♥ UBY I LOVE YOU ♥", 1, EDGE, PETAL, t, 1);
+      stampAsciiLine("♥ BUKET BUNGA UBY ♥", 7, FIRE_R, PETAL, t, 1);
       // Bottom big ASCII art banner:
-      stampAsciiLine("UBY CANTIK NAN IMUT ♥", ROWS - 11, EDGE, PETAL, t, 1);
+      stampAsciiLine("UBY, MAU MAIN GA? ♥", ROWS - 11, EDGE, PETAL, t, 1);
     }
 
     function rays(cy, cx, reach, strength) {
@@ -273,10 +533,9 @@ function outlineLetter(gx, gy) {
       }
     }
 
-    
     function beat(t) {
       const c = (t * 1.15) % 1.0;
-      return 1 + 0.07 * Math.exp(-Math.pow((c - 0.10) / 0.06, 2)) + 0.045 * Math.exp(-Math.pow((c - 0.30) / 0.07, 2));
+      return 1 + 0.04 * Math.exp(-Math.pow((c - 0.10) / 0.06, 2)) + 0.025 * Math.exp(-Math.pow((c - 0.30) / 0.07, 2));
     }
 
     const BP = new Float32Array(NH * 3), BS = new Float32Array(NH), BK = new Uint8Array(NH);
@@ -322,30 +581,40 @@ function outlineLetter(gx, gy) {
         const b = Math.max(0, nx*hr[0] + ny*hr[1] + nz*hr[2]);
         const spec = Math.pow(a, 24) + 0.7 * Math.pow(b, 18);
         const shade = 0.55 + 0.65 * diff + 0.4 * spec;
-        BS[i] = shade; BKIND[i] = spec > 0.9 ? GLINT : PETAL;
+        BS[i] = shade; BKIND[i] = spec > 0.92 ? GLINT : HTAG[i];
         const p = project(rx, py, rz);
         if (!p) continue;
         const g = p[1] * COLS + p[0];
         if (p[2] < DEPTH_GRID[g]) {
-          DEPTH_GRID[g] = p[2]; PART_GRID[g] = 10; LUM_GRID[g] = shade; TAG_GRID[g] = BKIND[i];
+          DEPTH_GRID[g] = p[2]; PART_GRID[g] = HPART[i]; LUM_GRID[g] = shade; TAG_GRID[g] = BKIND[i];
         }
       }
 
-      // outlines and fill
+      // outlines (both silhouette and inter-part depth edges) and fill
       let bodyCount = 0;
       const t4 = (t * 4) | 0;
       const outCh = new Int32Array(ROWS * COLS), outLum = new Float32Array(ROWS * COLS);
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
           const idx = r * COLS + c;
-          if (PART_GRID[idx] < 0) continue;
+          const partHere = PART_GRID[idx];
+          if (partHere < 0) continue;
+          const depthHere = DEPTH_GRID[idx];
           bodyCount++;
           let gx = 0, gy = 0, edge = 0;
           for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
             if (!dx && !dy) continue;
             const nr = r + dy, nc = c + dx;
-            const empty = nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS || PART_GRID[nr * COLS + nc] < 0;
-            if (empty) { gx += dx; gy += dy; if (!dx || !dy) edge = 1; }
+            let isOut = false;
+            if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) {
+              isOut = true;
+            } else {
+              const nIdx = nr * COLS + nc;
+              const nb = PART_GRID[nIdx];
+              const nz = DEPTH_GRID[nIdx];
+              if (nb < 0 || (nb !== partHere && nz > depthHere + 0.035)) isOut = true;
+            }
+            if (isOut) { gx += dx; gy += dy; if (!dx || !dy) edge = 1; }
           }
           const h = HASH_GRID[idx], lum = LUM_GRID[idx];
           let ch;
@@ -358,7 +627,7 @@ function outlineLetter(gx, gy) {
       }
       for (let i = 0; i < ROWS * COLS; i++) if (PART_GRID[i] >= 0) { CHAR_GRID[i] = outCh[i]; LUM_GRID[i] = outLum[i]; }
 
-      const dropRays = [], brightRays = [];
+      const brightRays = [];
       function plot(px, py, pz, shade, tag) {
         if (shade <= 0.02) return;
         const p = project(px, py, pz);
@@ -384,7 +653,7 @@ function outlineLetter(gx, gy) {
                Math.pow(1 - age, 1.4) * (0.6 + 0.4 * Math.sin(age * 25 + a)), SPK[q+3] > 0.6 ? GLINT : DUST);
         }
       }
-      // dust rising off the heart
+      // dust rising off the bouquet
       const rise = smooth((t - 3.0) / 1.5);
       if (rise > 0) {
         for (let i = 0; i < 900; i++) {
@@ -418,7 +687,7 @@ function outlineLetter(gx, gy) {
       return { bloom: s - 0.5, deg: ((yaw * 180 / Math.PI) % 360 + 360) % 360, count: bodyCount };
     }
 
-// Canvas setup
+    // Canvas setup
     const screenCanvas = document.getElementById("screen");
     const screenCtx = screenCanvas.getContext("2d");
 
@@ -536,7 +805,7 @@ function outlineLetter(gx, gy) {
       const bloomStr = (info.bloom * 100).toFixed(1).padStart(5, " ");
       const swayStr = info.deg.toFixed(2).padStart(6, "0");
       screenCtx.fillStyle = "rgb(110, 104, 120)";
-      screenCtx.fillText(`love ${bloomStr}%   spin ${swayStr}°`, 64, yHud);
+      screenCtx.fillText(`bloom ${bloomStr}%   spin ${swayStr}°`, 64, yHud);
 
       const countStr = info.count.toLocaleString("en-US").padStart(6, "0");
       screenCtx.fillText(`letters ${countStr}`, 64, yHud + 26);
@@ -559,7 +828,7 @@ function outlineLetter(gx, gy) {
         resetTrail();
       } else if (e.key === "s" || e.key === "S") {
         const a = document.createElement("a");
-        a.download = `rose_${Math.floor(Date.now() / 1000)}.png`;
+        a.download = `bouquet_${Math.floor(Date.now() / 1000)}.png`;
         a.href = screenCanvas.toDataURL("image/png");
         a.click();
       }

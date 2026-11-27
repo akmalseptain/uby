@@ -35,23 +35,145 @@ def rot_y(p, a):
     return np.stack([c * p[:, 0] + s * p[:, 2], p[:, 1], -s * p[:, 0] + c * p[:, 2]], 1)
 
 
-# heart: a puffy shell, outline scaled by sin(v), thickness along z
+# 3D flower bouquet: 7 layered blooming roses, sepals, leaves, stems, pleated wrapping cone & ribbon bow
 
-NU, NV = 260, 80
-U, V = np.meshgrid(np.linspace(0, TAU, NU, endpoint=False), np.linspace(0.04, np.pi - 0.04, NV))
-HX = 16 * np.sin(U) ** 3
-HY = 13 * np.cos(U) - 5 * np.cos(2 * U) - 2 * np.cos(3 * U) - np.cos(4 * U)
-HEART0 = np.stack([HX * np.sin(V), HY * np.sin(V) * 0.98 + (1 - np.sin(V)) * 2.0, 7.5 * np.cos(V) * (0.45 + 0.55 * np.sin(V))], -1) * 0.055
-HEART0[..., 1] += 0.1
-HEART0 *= 1.05
-HEART0 = HEART0.reshape(-1, 3)
-GRID = HEART0.reshape(NV, NU, 3)
-_du = np.roll(GRID, -1, 1) - np.roll(GRID, 1, 1)
-_dv = np.gradient(GRID, axis=0)
-HN0 = np.cross(_du, _dv)
-HN0 /= np.linalg.norm(HN0, axis=-1, keepdims=True) + 1e-9
-HN0 = HN0.reshape(-1, 3)
-HN0 *= np.sign((HN0 * (HEART0 - np.array([0, 0.1, 0]))).sum(-1, keepdims=True) + 1e-9)
+def build_bouquet():
+    pts, nrms, tags, parts = [], [], [], []
+    part_counter = [10]
+
+    def add_grid(grid, tag_arr, ref_pt=None, part_id=None):
+        du = np.roll(grid, -1, 1) - np.roll(grid, 1, 1)
+        dv = np.gradient(grid, axis=0)
+        n = np.cross(du, dv)
+        n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-9
+        if ref_pt is not None:
+            c_vec = grid - ref_pt
+            n *= np.sign((n * c_vec).sum(-1, keepdims=True) + 1e-9)
+        pid = part_counter[0] if part_id is None else part_id
+        part_counter[0] += 1
+        pts.append(grid.reshape(-1, 3))
+        nrms.append(n.reshape(-1, 3))
+        tags.append(np.broadcast_to(tag_arr, grid.shape[:2]).reshape(-1))
+        parts.append(np.full(grid.shape[0] * grid.shape[1], pid, dtype=int))
+
+    def to_world(p, center, tilt_dir, tilt_angle):
+        ca, sa = np.cos(tilt_angle), np.sin(tilt_angle)
+        cd, sd = np.cos(tilt_dir), np.sin(tilt_dir)
+        x, y, z = p[..., 0], p[..., 1], p[..., 2]
+        pr = x * cd + z * sd
+        pt = -x * sd + z * cd
+        pr_new = pr * ca + y * sa
+        y_new = -pr * sa + y * ca
+        wx = pr_new * cd - pt * sd
+        wz = pr_new * sd + pt * cd
+        return np.stack([wx, y_new, wz], -1) + center
+
+    def add_rose(center, tilt_dir, tilt_angle, scale, main_tag, edge_tag):
+        c = np.array(center, dtype=float)
+        whorls = [
+            (28, 12, 3, 0.36, 0.74, 0.10, 0.0),
+            (46, 15, 5, 0.74, 0.82, 0.24, 0.7),
+            (64, 18, 5, 1.14, 0.78, 0.40, 1.4),
+        ]
+        for nu, nv, npet, r_top, h_top, curl, phase in whorls:
+            u, v = np.meshgrid(np.linspace(0, TAU, nu, endpoint=False), np.linspace(0.05, 1.0, nv))
+            lobe = 0.5 + 0.5 * np.cos(npet * u + phase + v * 0.5)
+            r = scale * (0.05 + r_top * (v ** 0.85) * (0.76 + 0.24 * lobe) + curl * np.maximum(0.0, v - 0.62) ** 1.5 * lobe)
+            y = scale * (h_top * np.sin(v * np.pi * 0.58) * (0.84 + 0.16 * lobe) - curl * 0.48 * np.maximum(0.0, v - 0.70) ** 1.6 * lobe)
+            twist = u + 0.18 * v * np.sin(npet * u + phase)
+            local = np.stack([r * np.cos(twist), y, r * np.sin(twist)], -1)
+            w_grid = to_world(local, c, tilt_dir, tilt_angle)
+            is_lip = (v > 0.78) & (lobe > 0.30)
+            t_arr = np.where(is_lip, edge_tag, main_tag)
+            add_grid(w_grid, t_arr, ref_pt=c)
+        # Calyx / Sepals
+        u, v = np.meshgrid(np.linspace(0, TAU, 28, endpoint=False), np.linspace(0.0, 1.0, 8))
+        sep_lobe = np.maximum(0.0, np.cos(5 * u)) ** 1.4
+        r_sep = scale * (0.08 + 0.56 * v * (0.45 + 0.55 * sep_lobe))
+        y_sep = scale * (-0.06 + 0.18 * v - 0.14 * (v ** 2) * sep_lobe)
+        w_sep = to_world(np.stack([r_sep * np.cos(u), y_sep, r_sep * np.sin(u)], -1), c, tilt_dir, tilt_angle)
+        add_grid(w_sep, SEPAL, ref_pt=c)
+
+    # 1. Center Hero Rose + 6 Surrounding Roses in a dome bouquet
+    add_rose([0.0, 0.48, 0.0], 0.0, 0.06, 0.33, PETAL, EDGE)
+    ring_colors = [
+        (FIRE_R, GLINT), (PETAL, EDGE), (EDGE, GLINT),
+        (PETAL, FIRE_R), (FIRE_R, GLINT), (PETAL, EDGE)
+    ]
+    for k in range(6):
+        ang = k * TAU / 6.0 + 0.25
+        rad = 0.41
+        rx, rz = rad * np.cos(ang), rad * np.sin(ang)
+        ry = 0.31 + 0.025 * np.sin(k * 2.1)
+        m_tag, e_tag = ring_colors[k]
+        add_rose([rx, ry, rz], ang, 0.46, 0.275, m_tag, e_tag)
+        u_s, v_s = np.meshgrid(np.linspace(0, TAU, 10, endpoint=False), np.linspace(0.0, 1.0, 18))
+        sx = rx * (v_s ** 1.25) * 0.65 + (0.05 * np.cos(ang) * (1.0 - v_s)) + 0.030 * np.cos(u_s)
+        sy = -0.88 + (ry + 0.88) * v_s
+        sz = rz * (v_s ** 1.25) * 0.65 + (0.05 * np.sin(ang) * (1.0 - v_s)) + 0.030 * np.sin(u_s)
+        add_grid(np.stack([sx, sy, sz], -1), STEM, ref_pt=np.array([0.0, -0.25, 0.0]), part_id=10)
+
+    u_cs, v_cs = np.meshgrid(np.linspace(0, TAU, 10, endpoint=False), np.linspace(0.0, 1.0, 18))
+    add_grid(np.stack([0.036 * np.cos(u_cs), -0.90 + 1.36 * v_cs, 0.036 * np.sin(u_cs)], -1),
+             STEM, ref_pt=np.array([0.0, -0.25, 0.0]), part_id=10)
+
+    # 2. Lush Green Leaves around the bouquet rim
+    for k in range(10):
+        ang = k * TAU / 10.0 + 0.15
+        u_l, v_l = np.meshgrid(np.linspace(-1.0, 1.0, 14), np.linspace(0.0, 1.0, 16))
+        w_leaf = 0.14 * np.sin(v_l * np.pi) * (1.0 - 0.2 * v_l)
+        lx = w_leaf * u_l
+        ly = 0.33 * v_l - 0.09 * (v_l ** 2)
+        lz = 0.025 * (u_l ** 2) + 0.09 * v_l
+        base = np.array([0.47 * np.cos(ang), 0.17, 0.47 * np.sin(ang)])
+        w_leaf_grid = to_world(np.stack([lx, ly, lz], -1), base, ang, 0.78)
+        add_grid(w_leaf_grid, LEAF, ref_pt=np.array([0.0, 0.18, 0.0]))
+
+    # 3. Bouquet Wrapping Paper Cone
+    u_w, v_w = np.meshgrid(np.linspace(0, TAU, 96, endpoint=False), np.linspace(0.0, 1.0, 34))
+    waist = 0.28
+    pleat = 0.03 * np.cos(8 * u_w + v_w * 1.2) + 0.015 * np.sin(16 * u_w)
+    scallop = 0.055 * np.cos(6 * u_w) * (v_w ** 2)
+    y_w = -0.86 + (1.04 + scallop) * v_w
+    low_t = np.maximum(0.0, (waist - v_w) / waist)
+    high_t = np.maximum(0.0, (v_w - waist) / (1.0 - waist))
+    r_base = np.where(v_w < waist, 0.16 + 0.13 * (low_t ** 1.1), 0.16 + 0.55 * (high_t ** 1.05))
+    r_w = r_base + pleat * (0.4 + 0.6 * v_w)
+    wrap_grid = np.stack([r_w * np.cos(u_w), y_w, r_w * np.sin(u_w)], -1)
+    add_grid(wrap_grid, np.where(v_w > 0.90, EDGE, DUST), ref_pt=np.array([0.0, -0.15, 0.0]))
+
+    # Inner ruffled paper cuff
+    u_c, v_c = np.meshgrid(np.linspace(0, TAU, 84, endpoint=False), np.linspace(0.0, 1.0, 14))
+    y_c = -0.21 + (0.43 + 0.06 * np.sin(6 * u_c + 0.5)) * v_c
+    r_c = 0.29 + 0.45 * v_c + 0.025 * np.cos(10 * u_c) * v_c
+    collar_grid = np.stack([r_c * np.cos(u_c), y_c, r_c * np.sin(u_c)], -1)
+    add_grid(collar_grid, np.where(v_c > 0.82, GLINT, FIRE_R), ref_pt=np.array([0.0, 0.05, 0.0]))
+
+    # 4. Satin Ribbon Band + Symmetrical Bow Loops & Tails at waist (y = -0.56)
+    y_waist = -0.56
+    u_b, v_b = np.meshgrid(np.linspace(0, TAU, 52, endpoint=False), np.linspace(-0.06, 0.06, 8))
+    r_b = 0.195 + 0.012 * np.cos(v_b * 24)
+    add_grid(np.stack([r_b * np.cos(u_b), y_waist + v_b, r_b * np.sin(u_b)], -1), PETAL, ref_pt=np.array([0.0, y_waist, 0.0]))
+
+    for z_sign in (1.0, -1.0):
+        for side in (-1.0, 1.0):
+            u_lp, v_lp = np.meshgrid(np.linspace(0, TAU, 26, endpoint=False), np.linspace(0.0, 1.0, 13))
+            loop_w = 0.085 * np.sin(v_lp * np.pi)
+            bx = side * (0.02 + 0.24 * v_lp)
+            by = y_waist + loop_w * np.sin(u_lp) + 0.035 * np.sin(v_lp * np.pi)
+            bz = z_sign * (0.19 + 0.045 * np.cos(u_lp) * np.sin(v_lp * np.pi) + 0.03 * v_lp)
+            add_grid(np.stack([bx, by, bz], -1), PETAL, ref_pt=np.array([side * 0.12, y_waist, z_sign * 0.21]))
+
+            u_t, v_t = np.meshgrid(np.linspace(-1.0, 1.0, 8), np.linspace(0.0, 1.0, 16))
+            tx = side * (0.04 + 0.16 * v_t + 0.025 * np.sin(v_t * 5)) + 0.045 * u_t
+            ty = y_waist - 0.03 - 0.35 * v_t
+            tz = z_sign * (0.20 + 0.05 * v_t + 0.015 * np.cos(u_t * 1.5))
+            add_grid(np.stack([tx, ty, tz], -1), EDGE, ref_pt=np.array([0.0, y_waist - 0.2, 0.0]))
+
+    return np.concatenate(pts), np.concatenate(nrms), np.concatenate(tags), np.concatenate(parts)
+
+
+HEART0, HN0, HTAG0, HPART0 = build_bouquet()
 HEIGHT = (HEART0[:, 1] - HEART0[:, 1].min()) / (HEART0[:, 1].max() - HEART0[:, 1].min())
 
 SPK = np.random.default_rng(13).random((900, 5))
@@ -59,9 +181,9 @@ GLITTER = np.random.default_rng(21).random((700, 5))
 
 
 def beat(t):
-    # lub-dub
+    # gentle romantic pulse
     c = (t * 1.15) % 1.0
-    return 1 + 0.07 * np.exp(-((c - 0.10) / 0.06) ** 2) + 0.045 * np.exp(-((c - 0.30) / 0.07) ** 2)
+    return 1 + 0.04 * np.exp(-((c - 0.10) / 0.06) ** 2) + 0.025 * np.exp(-((c - 0.30) / 0.07) ** 2)
 
 
 def glitter(t):
@@ -77,7 +199,7 @@ def glitter(t):
 
 
 def rising(t, body):
-    # dust floating up off the surface
+    # dust floating up off the bouquet
     k = (SPK[:, 0] * len(body)).astype(int)
     age = (t * 0.35 + SPK[:, 1]) % 1.0
     p = body[k] * (1 + 0.25 * age[:, None]) + np.stack([0 * age, 0.5 * age, 0 * age], 1)
@@ -102,7 +224,7 @@ def scene(t):
     s = beat(t) * smooth((t - 0.2) / 1.2)
     body = rot_y(HEART0 * s, yaw)
     normal = rot_y(HN0, yaw)
-    head = (t - 0.3) / 4.0 * 1.15              # grows upward from the tip
+    head = (t - 0.3) / 4.0 * 1.15              # grows upward from stems to blooming roses
     k = smooth((head - HEIGHT) / 0.10)
     key = np.array([-0.35, 0.85, 0.65])
     key /= np.linalg.norm(key)
@@ -114,11 +236,11 @@ def scene(t):
     diff = np.clip(normal @ key, 0, 1)
     spec = np.clip(normal @ hk, 0, 1) ** 24 + 0.7 * np.clip(normal @ hr, 0, 1) ** 18
     shade = 0.55 + 0.65 * diff + 0.4 * spec
-    kind = np.where(spec > 0.9, GLINT, PETAL)
+    kind = np.where(spec > 0.92, GLINT, HTAG0)
     tip = np.abs(head - HEIGHT) < 0.02
     kind = np.where(k < 0.96, np.where(tip, GLINT, DUST), kind)
     shade = np.where(k < 0.96, np.where(tip, 1.2, 0.0), shade)
-    part = np.where(k < 0.96, -2, 10)
+    part = np.where(k < 0.96, -2, HPART0)
 
     refl = body.copy()
     refl[:, 1] = 2 * FLOOR - refl[:, 1]
@@ -230,19 +352,31 @@ def frame(t, cols, rows, aspect):
 
 
 ASCII_FONT = {
-    "M": ["10001", "11011", "10101", "10001", "10001"],
-    "E": ["11111", "10000", "11110", "10000", "11111"],
-    "I": ["111", "010", "010", "010", "111"],
-    "T": ["11111", "00100", "00100", "00100", "00100"],
-    "H": ["10001", "10001", "11111", "10001", "10001"],
     "A": ["01110", "10001", "11111", "10001", "10001"],
-    "K": ["10010", "10100", "11000", "10100", "10010"],
-    "U": ["10001", "10001", "10001", "10001", "01110"],
+    "B": ["11110", "10001", "11110", "10001", "11110"],
     "C": ["01111", "10000", "10000", "10000", "01111"],
-    "N": ["10001", "11001", "10101", "10011", "10001"],
-    "S": ["01111", "10000", "01110", "00001", "11110"],
-    "Y": ["10001", "01010", "00100", "00100", "00100"],
+    "D": ["11110", "10001", "10001", "10001", "11110"],
+    "E": ["11111", "10000", "11110", "10000", "11111"],
+    "F": ["11111", "10000", "11110", "10000", "10000"],
     "G": ["01111", "10000", "10011", "10001", "01111"],
+    "H": ["10001", "10001", "11111", "10001", "10001"],
+    "I": ["111", "010", "010", "010", "111"],
+    "K": ["10010", "10100", "11000", "10100", "10010"],
+    "L": ["10000", "10000", "10000", "10000", "11111"],
+    "M": ["10001", "11011", "10101", "10001", "10001"],
+    "N": ["10001", "11001", "10101", "10011", "10001"],
+    "O": ["01110", "10001", "10001", "10001", "01110"],
+    "P": ["11110", "10001", "11110", "10000", "10000"],
+    "R": ["11110", "10001", "11110", "10100", "10010"],
+    "S": ["01111", "10000", "01110", "00001", "11110"],
+    "T": ["11111", "00100", "00100", "00100", "00100"],
+    "U": ["10001", "10001", "10001", "10001", "01110"],
+    "V": ["10001", "10001", "10001", "01010", "00100"],
+    "W": ["10001", "10001", "10101", "11011", "10001"],
+    "Y": ["10001", "01010", "00100", "00100", "00100"],
+    "?": ["01110", "10001", "00110", "00000", "00100"],
+    "!": ["1", "1", "1", "0", "1"],
+    ",": ["00", "00", "00", "01", "10"],
     "♥": ["0110110", "1111111", "1111111", "0111110", "0011100"],
     " ": ["00", "00", "00", "00", "00"],
 }
@@ -283,17 +417,17 @@ def stamp_ascii_line(char, lum, tag, text, row0, tag_main, t, rows, cols, scale_
 
 
 def stamp_ascii_banners(char, lum, tag, t, rows, cols):
-    stamp_ascii_line(char, lum, tag, "♥ UBY ♥", 1, EDGE, t, rows, cols, scale_x=2)
-    stamp_ascii_line(char, lum, tag, "CINTAKU ♥", 7, FIRE_R, t, rows, cols, scale_x=1)
-    stamp_ascii_line(char, lum, tag, "UBY CANTIK NAN IMUT ♥", rows - 11, EDGE, t, rows, cols, scale_x=1)
+    stamp_ascii_line(char, lum, tag, "♥ UBY I LOVE YOU ♥", 1, EDGE, t, rows, cols, scale_x=1)
+    stamp_ascii_line(char, lum, tag, "♥ BUKET BUNGA UBY ♥", 7, FIRE_R, t, rows, cols, scale_x=1)
+    stamp_ascii_line(char, lum, tag, "UBY, MAU MAIN GA? ♥", rows - 11, EDGE, t, rows, cols, scale_x=1)
 
 
 # window
 
-TITLE = "Uby - @akmalseptain"
+TITLE = "Uby I Love You ♥ Mau Main Ga? - @akmalseptain"
 SIGN = "@akmalseptain · 2026"
-MSG = "Uby cantik nan imut ♥"
-MSG2 = "Uby, cintaku ♥"
+MSG = "Buket bunga spesial untuk Uby ♥"
+MSG2 = "Uby, I love you ♥ Mau main ga?"
 CW, CH, FONT_PX = 9, 14, 15
 W, H = 1080, 960
 COLS, ROWS = W // CW, H // CH
@@ -306,7 +440,7 @@ MONO = "consolas,menlo,dejavusansmono,couriernew,monospace"
 
 
 def hud(info):
-    return f"love {abs(info['bloom']) * 100:5.1f}%   spin {info['deg']:06.2f}°"
+    return f"bloom {abs(info['bloom']) * 100:5.1f}%   spin {info['deg']:06.2f}°"
 
 
 def glyphs():
@@ -371,8 +505,6 @@ def main():
     pygame.display.set_caption(TITLE)
     screen = pygame.Surface((W, H))
     small = pygame.font.SysFont(MONO, 17)
-    big = pygame.font.SysFont(MONO, 40, bold=True)
-    sub = pygame.font.SysFont(MONO, 24, bold=True)
     canvas, clock = Canvas(glyphs()), pygame.time.Clock()
     t, paused = 0.0, False
     art, info, count = canvas.draw(t)
@@ -387,7 +519,7 @@ def main():
                 t = 0.0
                 canvas.reset()
             if e.type == pygame.KEYDOWN and e.key == pygame.K_s:
-                pygame.image.save(screen, str(Path(__file__).with_name(f"rose_{int(time.time())}.png")))
+                pygame.image.save(screen, str(Path(__file__).with_name(f"bouquet_{int(time.time())}.png")))
         dt = clock.tick(30) / 1000
         if not paused:
             t += min(dt, 1 / 15)
